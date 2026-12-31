@@ -16,6 +16,10 @@ import time
 import sys
 
 
+class ApiUnavailable(Exception):
+    """The Keynote service could not be reached or returned a server error."""
+
+
 class KeynoteApi(object):
     """
         Class to access the Keynote API from api.keynote.com
@@ -113,10 +117,12 @@ class KeynoteApi(object):
 
                     try:
                         resp = session.get(request_url)
-                    except Exception as ex:
-                        raise Exception("Error accessing API URL: %s" % ex)
+                    except (requesocks.ConnectionError, requesocks.Timeout):
+                        raise ApiUnavailable("Keynote API is unreachable")
 
-                    # TODO if resp.status_code < 300 ...
+                    if 500 <= resp.status_code < 600:
+                        raise ApiUnavailable("Keynote API returned HTTP %s" %
+                                             resp.status_code)
                     # using .content instead of .text because of
                     # binary (gzipped) response
                     response = json.loads(resp.content)
@@ -134,10 +140,14 @@ class KeynoteApi(object):
                 # _else_ open URL without proxy
                 try:
                     request_cmd = request.urlopen(request_url)
-                except request.URLError, ex:
-                    raise Exception("Error accessing API URL: %s" % ex)
+                except request.HTTPError as ex:
+                    if 500 <= ex.code < 600:
+                        raise ApiUnavailable("Keynote API returned HTTP %s" %
+                                             ex.code)
+                    raise
+                except request.URLError:
+                    raise ApiUnavailable("Keynote API is unreachable")
 
-                # TODO if resp.status_code < 300 ...
                 response = json.load(request_cmd)
 
             KeynoteApi.write_json_response(response,
